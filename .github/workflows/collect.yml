@@ -1,0 +1,39 @@
+# #ワガママサーンポ のポストを X API で集め、GitHub Pages に posts.js を置く。
+# posts.js はリポジトリにコミットせず、Pages の公開分だけを毎回置き換える。
+# 鍵は Settings > Secrets and variables > Actions に X_BEARER_TOKEN として登録する。
+name: collect-sampo
+on:
+  schedule:
+    - cron: "50 3 * * 0"    # 日曜 12:50 日本時間（UTC 03:50）。毎時0分は混んで遅れやすいので少し前
+    - cron: "20 5 * * 0"    # 日曜 14:20 日本時間（UTC 05:20）。滑り込み分を足して書き直す
+  workflow_dispatch: {}      # Actions 画面の「Run workflow」ボタン（テスト・遅れたとき用）
+permissions:
+  contents: read          # posts.js はコミットしない（履歴に残さない）
+  pages: write
+  id-token: write
+concurrency:
+  group: collect-sampo
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Collect posts
+        env:
+          X_BEARER_TOKEN: ${{ secrets.X_BEARER_TOKEN }}
+          SAMPO_NO_DOWNLOAD: "1"          # 写真は保存せず X の画像 URL のまま
+          SAMPO_OUT: docs/posts.js
+        run: python sampo_collect.py
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+      - id: deploy
+        uses: actions/deploy-pages@v4
