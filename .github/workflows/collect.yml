@@ -5,7 +5,7 @@ name: collect-sampo
 on:
   schedule:
     - cron: "50 3 * * 0"    # 日曜 12:50 日本時間（UTC 03:50）。毎時0分は混んで遅れやすいので少し前
-    - cron: "20 5 * * 0"    # 日曜 14:20 日本時間（UTC 05:20）。滑り込み分を足して書き直す
+    - cron: "30 5 * * 0"    # 日曜 14:30 日本時間（UTC 05:30）。滑り込み分を足して書き直す
   workflow_dispatch: {}      # Actions 画面の「Run workflow」ボタン（テスト・遅れたとき用）
 permissions:
   contents: read          # posts.js はコミットしない（履歴に残さない）
