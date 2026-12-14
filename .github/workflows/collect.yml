@@ -4,11 +4,15 @@
 name: collect-sampo
 on:
   schedule:
-    - cron: "50 3 * * 0"    # 日曜 12:50 日本時間（UTC 03:50）。毎時0分は混んで遅れやすいので少し前
-    - cron: "30 5 * * 0"    # 日曜 14:30 日本時間（UTC 05:30）。滑り込み分を足して書き直す
-  workflow_dispatch: {}      # Actions 画面の「Run workflow」ボタン（テスト・遅れたとき用）
+    # 本命は配信 PC のタスク スケジューラ（日曜 12:50 / 14:30 に Run workflow を呼ぶ）。
+    # GitHub の時刻指定は 2 時間近く遅れることがあるので、ここは予備。
+    # 予備は「日曜 15:00 より前」かつ「1 時間以内に成功した実行がない」ときだけ集める。
+    - cron: "50 3 * * 0"    # 日曜 12:50 日本時間（UTC 03:50）
+    - cron: "30 5 * * 0"    # 日曜 14:30 日本時間（UTC 05:30）
+  workflow_dispatch: {}      # Actions 画面の「Run workflow」ボタン（PC からの呼び出しもこれ）
 permissions:
   contents: read          # posts.js はコミットしない（履歴に残さない）
+  actions: read           # 予備の実行が、直前の成功を確かめるため
   pages: write
   id-token: write
 concurrency:
@@ -21,19 +25,39 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Check schedule (backup only)
+        id: guard
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # 15:00 を過ぎると「今週の期間」が切り替わり、空のまとめで上書きしてしまう
+          if [ "$(TZ=Asia/Tokyo date +%u)" != 7 ] || [ "$(TZ=Asia/Tokyo date +%H)" -ge 15 ]; then
+            echo "遅れて動いたので省略（$(TZ=Asia/Tokyo date '+%m/%d %H:%M')）"; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          last=$(gh run list -R "$GITHUB_REPOSITORY" --workflow collect-sampo --status success -L 1 --json createdAt -q '.[0].createdAt')
+          if [ -n "$last" ] && [ $(( $(date +%s) - $(date -d "$last" +%s) )) -lt 3600 ]; then
+            echo "1 時間以内に集めたばかりなので省略（$last）"; echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.guard.outputs.skip != 'true'
+        uses: actions/checkout@v4
+      - if: steps.guard.outputs.skip != 'true'
+        uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Collect posts
+        if: steps.guard.outputs.skip != 'true'
         env:
           X_BEARER_TOKEN: ${{ secrets.X_BEARER_TOKEN }}
           SAMPO_NO_DOWNLOAD: "1"          # 写真は保存せず X の画像 URL のまま
           SAMPO_OUT: docs/posts.js
         run: python sampo_collect.py
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - if: steps.guard.outputs.skip != 'true'
+        uses: actions/configure-pages@v5
+      - if: steps.guard.outputs.skip != 'true'
+        uses: actions/upload-pages-artifact@v3
         with:
           path: docs
       - id: deploy
+        if: steps.guard.outputs.skip != 'true'
         uses: actions/deploy-pages@v4
